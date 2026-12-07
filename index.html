@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cam Alert">
+<title>Cam Alert</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>:root {
+  --bg: #0b0f14; --panel: #151c25; --line: #2a3542; --text: #f3f6fa; --dim: #a9b6c6;
+  --amber: #ffc247; --green: #49d78b; --red: #ff3b30; --blue: #6cb6ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 20px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+           max(18px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  transition: background-color .15s;
+}
+body.alerting { animation: flash .5s steps(2) 6; }
+@keyframes flash { 50% { background: #7a0d08; } }
+main { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+h1 { font-size: 24px; margin: 0; letter-spacing: .2px; }
+.pill { font-size: 16px; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: var(--panel); border: 2px solid var(--line); color: var(--dim); white-space: nowrap; }
+.pill.on { color: #06210f; background: var(--green); border-color: var(--green); }
+.pill.warn { color: #2b1c00; background: var(--amber); border-color: var(--amber); }
+
+.readout { background: var(--panel); border: 2px solid var(--line); border-radius: 18px; padding: 18px; text-align: center; }
+.readout.near { border-color: var(--amber); }
+.readout.alert { background: #5c0f0b; border-color: var(--red); }
+.label { font-size: 18px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.readout.alert .label { color: #fff; }
+.big { font-size: 68px; font-weight: 800; line-height: 1.05; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.where { font-size: 24px; font-weight: 600; min-height: 34px; }
+.sub { font-size: 18px; color: var(--dim); margin-top: 6px; min-height: 26px; }
+.readout.alert .sub { color: #ffd9d6; }
+
+canvas { width: 100%; aspect-ratio: 1; max-height: 46vh; display: block; margin: 0 auto; object-fit: contain; }
+.radar { background: var(--panel); border: 2px solid var(--line); border-radius: 18px; padding: 10px; }
+.legend { display: flex; justify-content: center; gap: 18px; font-size: 16px; color: var(--dim); padding: 4px 0 2px; flex-wrap: wrap; }
+.dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; background: var(--red); }
+.dot.other { background: transparent; border: 3px solid var(--amber); }
+
+button, select { font: inherit; color: inherit; }
+.go { width: 100%; padding: 20px; font-size: 26px; font-weight: 800; border: 0; border-radius: 18px; background: var(--green); color: #06210f; }
+.go.stop { background: #2a3542; color: var(--text); }
+.go:active { filter: brightness(.9); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.row:first-of-type { border-top: 0; }
+.settings { background: var(--panel); border: 2px solid var(--line); border-radius: 18px; padding: 4px 16px; }
+select { background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; max-width: 58%; }
+.switch { appearance: none; -webkit-appearance: none; width: 62px; height: 36px; border-radius: 999px; background: #3a4757; position: relative; flex: none; margin: 0; }
+.switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch:checked { background: var(--green); }
+.switch:checked::after { transform: translateX(26px); }
+.plain { width: 100%; padding: 14px; border-radius: 14px; border: 2px solid var(--line); background: transparent; font-weight: 700; }
+.note { font-size: 16px; color: var(--dim); }
+.note b { color: var(--text); }
+.note a { color: var(--blue); }
+.msg { background: #3a2a05; border: 2px solid var(--amber); border-radius: 14px; padding: 12px 14px; font-size: 18px; }
+.msg[hidden], [hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Cam Alert</h1>
+    <span class="pill" id="status" role="status">Off</span>
+  </header>
+
+  <div class="msg" id="msg" role="alert" hidden></div>
+
+  <section class="readout" id="readout" aria-live="assertive">
+    <div class="label" id="label">Nearest plate camera</div>
+    <div class="big" id="big">—</div>
+    <div class="where" id="where">Tap Start to begin</div>
+    <div class="sub" id="sub"></div>
+  </section>
+
+  <button class="go" id="go" type="button">Start</button>
+
+  <section class="radar">
+    <canvas id="radar" width="720" height="720" aria-label="Radar view of nearby cameras"></canvas>
+    <div class="legend">
+      <span><i class="dot"></i>Flock</span>
+      <span><i class="dot other"></i>Other plate reader</span>
+      <span id="range"></span>
+    </div>
+  </section>
+
+  <section class="settings" aria-label="Settings">
+    <label class="row">Alert distance
+      <select id="radius">
+        <option value="152">500 ft</option>
+        <option value="305">1,000 ft</option>
+        <option value="402">¼ mile</option>
+        <option value="805">½ mile</option>
+      </select>
+    </label>
+    <label class="row">Cameras
+      <select id="which">
+        <option value="all">All plate readers</option>
+        <option value="flock">Flock only</option>
+      </select>
+    </label>
+    <label class="row">Beep<input class="switch" type="checkbox" id="sound" checked></label>
+    <label class="row">Spoken alert<input class="switch" type="checkbox" id="voice" checked></label>
+    <label class="row">Vibrate<input class="switch" type="checkbox" id="vibe" checked></label>
+    <div class="row"><button class="plain" id="test" type="button">Test alert</button></div>
+  </section>
+
+  <p class="note" id="vibeNote" hidden><b>iPhone:</b> Apple does not let a home-screen web app vibrate the phone, so the alert is a loud beep, a spoken warning and a red flashing screen. Keep the volume up.</p>
+  <p class="note"><b>Keep this app open on screen.</b> It keeps the screen awake while running. Phones pause location for web apps that are in the background or locked.</p>
+  <p class="note"><b>No alert does not mean no camera.</b> This only knows cameras that volunteers have mapped. <span id="data"></span></p>
+  <p class="note">Your location stays on this phone. Nothing is sent or saved. Camera locations © <a href="https://www.openstreetmap.org/copyright" rel="noopener noreferrer">OpenStreetMap</a> contributors.</p>
+</main>
+<script type="module">// Pure location maths and the alert decision, shared by the app and its tests.
+const R = 6371000, RAD = Math.PI / 180;
+
+function distanceM(lat1, lon1, lat2, lon2) {
+  const dLat = (lat2 - lat1) * RAD, dLon = (lon2 - lon1) * RAD;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// Compass bearing from point 1 to point 2, degrees clockwise from north.
+function bearingDeg(lat1, lon1, lat2, lon2) {
+  const y = Math.sin((lon2 - lon1) * RAD) * Math.cos(lat2 * RAD);
+  const x = Math.cos(lat1 * RAD) * Math.sin(lat2 * RAD) -
+    Math.sin(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.cos((lon2 - lon1) * RAD);
+  return (Math.atan2(y, x) / RAD + 360) % 360;
+}
+
+// buf: ArrayBuffer in the layout written by fetch-data.mjs.
+function parseCameras(buf) {
+  const head = new DataView(buf, 0, 8), n = head.getUint32(0, true);
+  if (buf.byteLength !== 8 + n * 9) throw new Error('Camera file is damaged');
+  return {
+    count: n,
+    stamp: head.getUint32(4, true) * 1000,
+    lat: new Int32Array(buf.slice(8, 8 + n * 4)),
+    lon: new Int32Array(buf.slice(8 + n * 4, 8 + n * 8)),
+    flags: new Uint8Array(buf, 8 + n * 8, n),
+  };
+}
+
+function lowerBound(arr, v) {
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; arr[mid] < v ? lo = mid + 1 : hi = mid; }
+  return lo;
+}
+
+// Cameras within radiusM of (lat, lon), nearest first: [{id, lat, lon, flock, dist, bearing}].
+function nearby(db, lat, lon, radiusM, flockOnly = false) {
+  const dLat = radiusM / 111_000, dLon = dLat / Math.max(0.05, Math.cos(lat * RAD));
+  const from = lowerBound(db.lat, Math.floor((lat - dLat) * 1e5));
+  const toLat = Math.ceil((lat + dLat) * 1e5), out = [];
+  for (let i = from; i < db.count && db.lat[i] <= toLat; i++) {
+    const cLon = db.lon[i] / 1e5;
+    if (Math.abs(cLon - lon) > dLon) continue;
+    const flock = (db.flags[i] & 1) === 1;
+    if (flockOnly && !flock) continue;
+    const cLat = db.lat[i] / 1e5, dist = distanceM(lat, lon, cLat, cLon);
+    if (dist <= radiusM) out.push({id: i, lat: cLat, lon: cLon, flock, dist, bearing: bearingDeg(lat, lon, cLat, cLon)});
+  }
+  return out.sort((a, b) => a.dist - b.dist);
+}
+
+// At speed the alert distance grows so there are still about `leadSeconds` of warning.
+function alertRadius(baseM, speedMps, leadSeconds = 10) {
+  return Math.max(baseM, (speedMps > 0 ? speedMps : 0) * leadSeconds);
+}
+
+// Remembers which cameras have already been announced so each one alerts once per approach.
+// A camera re-arms after you have moved well away from it.
+class AlertTracker {
+  constructor() { this.active = new Map(); } // id -> radius it alerted at
+  // cams: result of nearby() over a search area at least 1.6× radiusM. Returns cameras to announce now.
+  update(cams, radiusM) {
+    const seen = new Map(cams.map(c => [c.id, c])), fresh = [];
+    for (const [id, r] of this.active) {
+      const c = seen.get(id);
+      if (!c || c.dist > Math.max(r, radiusM) * 1.5 + 60) this.active.delete(id);
+    }
+    for (const c of cams) {
+      if (c.dist <= radiusM && !this.active.has(c.id)) { this.active.set(c.id, radiusM); fresh.push(c); }
+    }
+    return fresh;
+  }
+  reset() { this.active.clear(); }
+}
+
+function formatDistance(m) {
+  const ft = m * 3.28084;
+  if (ft < 1000) return `${Math.max(10, Math.round(ft / 10) * 10)} ft`;
+  const mi = m / 1609.344;
+  return `${mi < 10 ? mi.toFixed(1) : Math.round(mi)} mi`;
+}
+
+const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const compassWord = deg => POINTS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+
+// Where the camera is relative to the direction of travel.
+function relativeWord(bearing, heading) {
+  const d = (((bearing - heading) % 360) + 540) % 360 - 180;
+  const a = Math.abs(d);
+  if (a <= 25) return 'ahead';
+  if (a >= 155) return 'behind you';
+  const side = d > 0 ? 'right' : 'left';
+  return a < 70 ? `ahead on the ${side}` : a <= 110 ? `on your ${side}` : `behind on the ${side}`;
+}
+
+
+const $ = id => document.getElementById(id);
+const el = {
+  status: $('status'), msg: $('msg'), readout: $('readout'), label: $('label'), big: $('big'), where: $('where'),
+  sub: $('sub'), go: $('go'), radar: $('radar'), range: $('range'), radius: $('radius'), which: $('which'),
+  sound: $('sound'), voice: $('voice'), vibe: $('vibe'), test: $('test'), data: $('data'), vibeNote: $('vibeNote'),
+};
+
+// ---- settings (the only thing saved on the phone; never location) ----
+const KEY = 'cam-alert-settings';
+const settings = {radius: '152', which: 'all', sound: true, voice: true, vibe: true};
+try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
+el.radius.value = settings.radius; el.which.value = settings.which;
+el.sound.checked = settings.sound; el.voice.checked = settings.voice; el.vibe.checked = settings.vibe;
+if (!el.radius.value) el.radius.value = settings.radius = '152';
+if (!el.which.value) el.which.value = settings.which = 'all';
+function saveSettings() {
+  Object.assign(settings, {radius: el.radius.value, which: el.which.value, sound: el.sound.checked, voice: el.voice.checked, vibe: el.vibe.checked});
+  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {}
+  tracker.reset();
+  if (lastFix) evaluate();
+}
+for (const k of ['radius', 'which', 'sound', 'voice', 'vibe']) el[k].addEventListener('change', saveSettings);
+
+const canVibrate = typeof navigator.vibrate === 'function';
+if (!canVibrate) { el.vibeNote.hidden = false; el.vibe.closest('.row').hidden = true; }
+
+// ---- camera data ----
+let db = null;
+const tracker = new AlertTracker();
+const dataReady = fetch('cameras.bin').then(r => {
+  if (!r.ok) throw new Error('Camera list could not be loaded');
+  return r.arrayBuffer();
+}).then(buf => {
+  db = parseCameras(buf);
+  const flock = db.flags.reduce((n, f) => n + (f & 1), 0);
+  const when = new Date(db.stamp).toLocaleDateString(undefined, {year: 'numeric', month: 'long', day: 'numeric'});
+  el.data.textContent = `${db.count.toLocaleString()} mapped cameras (${flock.toLocaleString()} labeled Flock), as of ${when}.`;
+}).catch(e => { showMsg(`${e.message}. Check your connection and reopen the app.`); throw e; });
+dataReady.catch(() => {});
+
+function showMsg(text) { el.msg.textContent = text; el.msg.hidden = !text; }
+
+// ---- alert output ----
+let audio = null;
+function unlockAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume();
+  } catch {}
+  // Speech must first be used inside a tap on iPhone.
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {}
+}
+function beep() {
+  if (!audio) return;
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+  const t0 = audio.currentTime + 0.02;
+  for (let i = 0; i < 3; i++) {
+    const osc = audio.createOscillator(), gain = audio.createGain(), t = t0 + i * 0.28;
+    osc.type = 'square'; osc.frequency.value = i === 2 ? 1320 : 990;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.6, t + 0.01);
+    gain.gain.setValueAtTime(0.6, t + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t); osc.stop(t + 0.22);
+  }
+}
+function say(text) {
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05; u.lang = 'en-US';
+    speechSynthesis.speak(u);
+  } catch {}
+}
+let alertUntil = 0, alertText = null;
+function fireAlert(title, where, spoken) {
+  if (el.vibe.checked && canVibrate) navigator.vibrate([500, 150, 500, 150, 800]);
+  if (el.sound.checked) beep();
+  if (el.voice.checked) setTimeout(() => say(spoken), el.sound.checked ? 900 : 0);
+  alertUntil = Date.now() + 6000; alertText = {title, where};
+  document.body.classList.remove('alerting'); void document.body.offsetWidth;
+  document.body.classList.add('alerting');
+  setTimeout(() => { if (Date.now() >= alertUntil) { document.body.classList.remove('alerting'); render(); } }, 6100);
+}
+
+// ---- location ----
+let watchId = null, wakeLock = null, running = false, lastFix = null, heading = null, current = null, staleTimer = null;
+
+function placeWords(cam) {
+  return heading == null ? `to the ${compassWord(cam.bearing)}` : relativeWord(cam.bearing, heading);
+}
+
+function evaluate() {
+  if (!db || !lastFix) return;
+  const {latitude: lat, longitude: lon, speed, accuracy} = lastFix.coords;
+  const base = Number(el.radius.value), radius = alertRadius(base, speed);
+  const view = Math.max(500, radius * 2);
+  const cams = nearby(db, lat, lon, Math.max(view, radius * 1.6 + 100), el.which.value === 'flock');
+  const fresh = tracker.update(cams, radius);
+  current = {cams, radius, view, accuracy};
+  if (fresh.length) {
+    const c = fresh[0], kind = c.flock ? 'Flock camera' : 'Plate camera', where = placeWords(c);
+    const more = fresh.length > 1 ? ` and ${fresh.length - 1} more` : '';
+    fireAlert(`${kind}${more}`, `${formatDistance(c.dist)} ${where}`, `${kind} ${where}, ${formatDistance(c.dist).replace('ft', 'feet').replace('mi', 'miles')}${more}`);
+  }
+  render();
+}
+
+function onFix(pos) {
+  lastFix = pos;
+  const {heading: h, speed} = pos.coords;
+  if (Number.isFinite(h) && speed > 1.5) heading = h;
+  showMsg('');
+  clearTimeout(staleTimer);
+  staleTimer = setTimeout(() => { if (running) { el.status.textContent = 'Waiting for GPS'; el.status.className = 'pill warn'; } }, 20000);
+  evaluate();
+}
+function onError(err) {
+  if (err.code === err.PERMISSION_DENIED) {
+    stop();
+    showMsg('Location is turned off for this app. Allow location (Settings → Privacy → Location Services → Safari Websites or this app → While Using, with Precise Location on), then tap Start.');
+  } else if (running) {
+    el.status.textContent = 'Waiting for GPS'; el.status.className = 'pill warn';
+  }
+}
+
+async function keepAwake() {
+  if (!running || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+
+async function start() {
+  unlockAudio();
+  if (!('geolocation' in navigator)) { showMsg('This browser cannot share location.'); return; }
+  try { await dataReady; } catch { return; }
+  running = true; tracker.reset(); lastFix = null; current = null;
+  watchId = navigator.geolocation.watchPosition(onFix, onError, {enableHighAccuracy: true, maximumAge: 2000, timeout: 30000});
+  keepAwake();
+  render();
+}
+function stop() {
+  running = false;
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; lastFix = null; current = null; clearTimeout(staleTimer);
+  wakeLock?.release().catch(() => {}); wakeLock = null;
+  document.body.classList.remove('alerting'); alertUntil = 0;
+  render();
+}
+el.go.addEventListener('click', () => running ? stop() : start());
+el.test.addEventListener('click', () => {
+  unlockAudio();
+  fireAlert('Flock camera', '500 ft ahead', 'Flock camera ahead, 500 feet. This is a test.');
+  render();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { keepAwake(); if (audio && audio.state !== 'running') audio.resume().catch(() => {}); }
+});
+
+// ---- drawing ----
+function render() {
+  el.go.textContent = running ? 'Stop' : 'Start';
+  el.go.classList.toggle('stop', running);
+  const alerting = Date.now() < alertUntil;
+  el.readout.classList.toggle('alert', alerting);
+  if (!running) {
+    el.status.textContent = 'Off'; el.status.className = 'pill';
+    el.readout.classList.remove('near');
+    if (alerting) { el.label.textContent = alertText.title; el.big.textContent = '!'; el.where.textContent = alertText.where; el.sub.textContent = 'Test alert'; }
+    else { el.label.textContent = 'Nearest plate camera'; el.big.textContent = '—'; el.where.textContent = 'Tap Start to begin'; el.sub.textContent = ''; }
+    drawRadar(); return;
+  }
+  if (!current) {
+    el.status.textContent = 'Finding you…'; el.status.className = 'pill warn';
+    el.label.textContent = 'Nearest plate camera'; el.big.textContent = '…'; el.where.textContent = 'Getting your location'; el.sub.textContent = '';
+    drawRadar(); return;
+  }
+  const {cams, radius, view, accuracy} = current, c = cams[0];
+  const weak = accuracy > 100;
+  el.status.textContent = weak ? 'Weak GPS' : 'Watching'; el.status.className = weak ? 'pill warn' : 'pill on';
+  const inside = cams.filter(x => x.dist <= radius).length;
+  el.readout.classList.toggle('near', inside > 0 && !alerting);
+  if (c) {
+    el.label.textContent = alerting ? alertText.title : inside ? (c.flock ? 'Flock camera nearby' : 'Plate camera nearby') : 'Nearest plate camera';
+    el.big.textContent = formatDistance(c.dist);
+    el.where.textContent = placeWords(c);
+    el.sub.textContent = inside > 1 ? `${inside} cameras inside your alert distance` : `${cams.length} within ${formatDistance(view)}`;
+  } else {
+    el.label.textContent = 'Nearest plate camera'; el.big.textContent = 'Clear';
+    el.where.textContent = `None mapped within ${formatDistance(view)}`; el.sub.textContent = '';
+  }
+  if (weak) el.sub.textContent = `GPS is only accurate to ${formatDistance(accuracy)} right now`;
+  drawRadar();
+}
+
+function drawRadar() {
+  const cv = el.radar, g = cv.getContext('2d'), W = cv.width, mid = W / 2, R = mid - 26;
+  g.clearRect(0, 0, W, W);
+  const view = current?.view ?? 500, radius = current?.radius ?? Number(el.radius.value), up = heading ?? 0;
+  el.range.textContent = `Edge = ${formatDistance(view)}`;
+  g.lineWidth = 3; g.strokeStyle = '#2a3542';
+  for (const f of [1, 0.5]) { g.beginPath(); g.arc(mid, mid, R * f, 0, 7); g.stroke(); }
+  g.beginPath(); g.moveTo(mid, mid - R); g.lineTo(mid, mid + R); g.moveTo(mid - R, mid); g.lineTo(mid + R, mid); g.stroke();
+  // alert distance ring
+  g.strokeStyle = '#ffc247'; g.setLineDash([14, 12]);
+  g.beginPath(); g.arc(mid, mid, R * Math.min(1, radius / view), 0, 7); g.stroke(); g.setLineDash([]);
+  // north marker
+  const na = (-up - 90) * Math.PI / 180;
+  g.fillStyle = '#a9b6c6'; g.font = '700 30px -apple-system, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('N', mid + Math.cos(na) * (R + 14), mid + Math.sin(na) * (R + 14));
+  for (const c of current?.cams ?? []) {
+    if (c.dist > view) continue;
+    const a = (c.bearing - up - 90) * Math.PI / 180, r = R * c.dist / view;
+    const x = mid + Math.cos(a) * r, y = mid + Math.sin(a) * r;
+    g.beginPath(); g.arc(x, y, 15, 0, 7);
+    if (c.flock) { g.fillStyle = '#ff3b30'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
+    else { g.lineWidth = 6; g.strokeStyle = '#ffc247'; g.stroke(); }
+  }
+  // you: arrow pointing in the direction of travel (up) when known, otherwise a dot
+  g.fillStyle = running && current ? '#49d78b' : '#5b6878';
+  g.beginPath();
+  if (heading != null) { g.moveTo(mid, mid - 30); g.lineTo(mid + 20, mid + 22); g.lineTo(mid, mid + 10); g.lineTo(mid - 20, mid + 22); g.closePath(); }
+  else g.arc(mid, mid, 16, 0, 7);
+  g.fill();
+}
+render();
+
+
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  const had = !!navigator.serviceWorker.controller; let reg = null, ready = false;
+  navigator.serviceWorker.register('./sw.js').then(r => { reg = r; }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) ready = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reg?.update().catch(() => {});
+    else if (ready) location.reload();
+  });
+}</script>
+</body>
+</html>
